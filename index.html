@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Школа: Последний звонок</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101522;color:#f5f2e9;font-family:system-ui,Arial}
+#wrap{height:100%;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#273247,#0c101a)}
+#gamebox{position:relative;width:min(100vw,960px);aspect-ratio:16/10;max-height:100vh;background:#171e2b;border:3px solid #596276;box-shadow:0 12px 50px #000b}
+canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
+#hud{position:absolute;inset:10px 12px auto;display:flex;justify-content:space-between;gap:8px;pointer-events:none;text-shadow:2px 2px #111;font-weight:800;font-size:clamp(11px,2vw,17px)}
+.pill{background:#121927d9;border:2px solid #68738b;padding:5px 9px;border-radius:7px}
+#overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#080d18d9;text-align:center;padding:18px}
+.panel{max-width:560px;background:#202b3c;border:3px solid #8794a9;box-shadow:7px 7px #090d15;padding:clamp(16px,4vw,30px);border-radius:8px}
+h1{font-size:clamp(25px,5vw,48px);line-height:1;margin:0 0 12px;color:#ffe08a;text-shadow:3px 3px #8c432f}
+p{line-height:1.45;color:#d9e1eb}.btn{border:0;background:#e6a84b;color:#1c1b22;font-weight:900;font-size:17px;padding:12px 25px;border-radius:5px;box-shadow:0 4px #925b2b;cursor:pointer}.btn:active{transform:translateY(3px);box-shadow:0 1px #925b2b}
+#touch{position:absolute;bottom:12px;left:12px;right:12px;display:none;justify-content:space-between;align-items:end;pointer-events:none}
+.pad{display:grid;grid-template-columns:repeat(3,43px);grid-template-rows:repeat(2,43px);gap:4px;pointer-events:auto}
+.pad button,.fire{background:#25344acc;color:white;border:2px solid #9ba8ba;border-radius:8px;font-size:20px;font-weight:bold;touch-action:none}
+.pad button:nth-child(1){grid-column:2}.pad button:nth-child(2){grid-column:1;grid-row:2}.pad button:nth-child(3){grid-column:2;grid-row:2}.pad button:nth-child(4){grid-column:3;grid-row:2}
+.fire{width:62px;height:62px;background:#a94343dd}
+@media(pointer:coarse){#touch{display:flex}}
+</style></head>
+<body><div id="wrap"><div id="gamebox">
+<canvas id="c" width="800" height="500"></canvas>
+<div id="hud"><span class="pill" id="hp">❤❤❤</span><span class="pill" id="goal">Зачисти школу: 0/12</span><span class="pill" id="ammo">Патроны: ∞</span></div>
+<div id="overlay"><div class="panel"><h1>ПОСЛЕДНИЙ ЗВОНОК</h1><p>Школу захватили зомби. Найди три ключ-карты, зачисти коридоры и одолей директора-мутанта у спортзала.</p><p><b>WASD / стрелки</b> — движение · <b>Пробел</b> — выстрел · <b>Shift</b> — рывок</p><button class="btn" id="start">НАЧАТЬ ИГРУ</button></div></div>
+<div id="touch"><div class="pad"><button data-k="ArrowUp">▲</button><button data-k="ArrowLeft">◀</button><button data-k="ArrowDown">▼</button><button data-k="ArrowRight">▶</button></div><button class="fire" id="fire">●</button></div>
+</div></div>
+<script>
+(()=>{const c=document.getElementById('c'),g=c.getContext('2d'),W=800,H=500,overlay=document.getElementById('overlay');
+g.imageSmoothingEnabled=false;
+const keys={},walls=[{x:0,y:0,w:800,h:18},{x:0,y:482,w:800,h:18},{x:0,y:0,w:18,h:500},{x:782,y:0,w:18,h:500},
+{x:145,y:18,w:18,h:115},{x:145,y:185,w:18,h:120},{x:145,y:355,w:18,h:127},{x:300,y:18,w:18,h:95},{x:300,y:155,w:18,h:140},{x:300,y:355,w:18,h:127},
+{x:475,y:18,w:18,h:125},{x:475,y:205,w:18,h:100},{x:475,y:365,w:18,h:117},{x:630,y:18,w:18,h:115},{x:630,y:185,w:18,h:120},{x:630,y:355,w:18,h:127},
+{x:163,y:130,w:120,h:13},{x:318,y:310,w:140,h:13},{x:493,y:150,w:120,h:13}];
+let player,foes,bullets,items,particles,frame=0,kills=0,hp=3,playing=false,won=false,boss=null,dash=0;
+const rnd=(a,b)=>a+Math.random()*(b-a),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function hit(a,b){return a.x+a.w>b.x&&a.x<b.x+b.w&&a.y+a.h>b.y&&a.y<b.y+b.h}
+function blocked(x,y,w=20,h=20){let b={x,y,w,h};return walls.some(v=>hit(b,v))}
+function spawn(){player={x:65,y:65,w:20,h:25,speed:2.4,dir:{x:1,y:0},inv:0};foes=[];bullets=[];particles=[];kills=0;hp=3;frame=0;dash=0;
+for(let i=0;i<12;i++){let p;do{p={x:rnd(80,740),y:rnd(55,445),w:21,h:23,hp:2,spd:rnd(.55,.9),type:i%4===0?'runner':'walker',hit:0}}while(blocked(p.x,p.y)||Math.hypot(p.x-65,p.y-65)<150);foes.push(p)}
+items=[{x:230,y:75,got:false},{x:555,y:250,got:false},{x:710,y:430,got:false}];boss=null;updateHUD()}
+function updateHUD(){document.getElementById('hp').textContent='❤'.repeat(hp)+'♡'.repeat(3-hp);document.getElementById('goal').textContent=`Зомби: ${kills}/12 · Карты: ${items.filter(i=>i.got).length}/3`}
+function drawFloor(){g.fillStyle='#777b69';g.fillRect(0,0,W,H);for(let y=18;y<482;y+=32)for(let x=18;x<782;x+=32){g.fillStyle=((x/32+y/32)|0)%2?'#858873':'#7d826f';g.fillRect(x,y,30,30)}
+// corridors and floor markings
+g.fillStyle='#c9b987';g.fillRect(18,238,764,4);g.fillRect(390,18,4,464);
+for(let x=35;x<770;x+=70){g.fillStyle='#596052';g.fillRect(x,28,30,4);g.fillRect(x,468,30,4)}
+}
+function drawWall(w){g.fillStyle='#343d4c';g.fillRect(w.x,w.y,w.w,w.h);g.fillStyle='#566174';g.fillRect(w.x,w.y,w.w,4);g.fillStyle='#222b39';g.fillRect(w.x,w.y+w.h-4,w.w,4)}
+function pixelGuy(x,y,color,skin='#e2b18a',dir='down',z=false,big=false){let s=big?1.45:1;g.save();g.translate(x,y);g.scale(s,s);g.fillStyle='#25232a';g.fillRect(-8,7,7,12);g.fillRect(2,7,7,12);g.fillStyle=color;g.fillRect(-10,-5,20,16);g.fillStyle=skin;g.fillRect(-8,-16,16,13);g.fillStyle=z?'#b8d17a':'#39291f';g.fillRect(-9,-19,18,6);g.fillStyle=z?'#d84c3f':'#1d2431';g.fillRect(-6,-11,3,3);g.fillRect(4,-11,3,3);g.fillStyle='#111';g.fillRect(-5,-10,2,2);g.fillRect(5,-10,2,2);if(z){g.fillStyle='#8c342d';g.fillRect(-5,-2,10,3);g.fillStyle='#d5d9c0';g.fillRect(-3,-2,2,3)}else{g.fillStyle='#f0d47a';g.fillRect(-2,-4,4,4)}g.restore()}
+function draw(){drawFloor();walls.forEach(drawWall);
+items.forEach((it,i)=>{if(!it.got){g.fillStyle='#f2d35e';g.fillRect(it.x-8,it.y-8,16,16);g.fillStyle='#fff4ae';g.fillRect(it.x-4,it.y-4,8,8);g.fillStyle='#171d27';g.fillRect(it.x-2,it.y-2,4,4)}});
+foes.forEach(e=>{pixelGuy(e.x,e.y,e.type==='runner'?'#6d8b45':'#78884e','#b9ce82','down',true);if(e.hp<2){g.fillStyle='#b84b42';g.fillRect(e.x-9,e.y-23,18,3);g.fillStyle='#6be08c';g.fillRect(e.x-9,e.y-23,9*e.hp,3)}});
+if(boss){pixelGuy(boss.x,boss.y,'#4d555e','#a6c078','down',true,true);g.fillStyle='#bd5147';g.fillRect(boss.x-23,boss.y-37,46,5);g.fillStyle='#8ce28e';g.fillRect(boss.x-23,boss.y-37,46*boss.hp/boss.max,5)}
+bullets.forEach(b=>{g.fillStyle='#ffe18a';g.fillRect(b.x-3,b.y-3,6,6)});
+pixelGuy(player.x,player.y,'#e1e6ef','#edbd94');if(player.inv>0){g.strokeStyle='#fff';g.strokeRect(player.x-14,player.y-22,28,45)}
+particles.forEach(p=>{g.fillStyle=p.color;g.fillRect(p.x,p.y,3,3)});
+g.fillStyle='#e7e2c7';g.font='12px monospace';g.fillText('КАБИНЕТЫ',35,45);g.fillText('СПОРТЗАЛ →',665,455);
+}
+function shoot(){if(!playing)return;let d=player.dir;bullets.push({x:player.x+d.x*15,y:player.y+d.y*15,vx:d.x*6,vy:d.y*6,life:55})}
+function hurt(){if(player.inv>0)return;hp--;player.inv=80;updateHUD();if(hp<=0)end(false)}
+function end(win){playing=false;won=win;overlay.style.display='flex';overlay.innerHTML=`<div class="panel"><h1>${win?'ШКОЛА СПАСЕНА!':'ИГРА ОКОНЧЕНА'}</h1><p>${win?'Ты победил директора-мутанта и вернул школе тишину.':'Зомби захватили коридоры. Попробуй ещё раз!'}</p><button class="btn" id="again">ИГРАТЬ ЕЩЁ</button></div>`;document.getElementById('again').onclick=begin}
+function begin(){overlay.style.display='none';spawn();playing=true;loop()}
+function loop(){if(!playing)return;frame++;let dx=(keys.ArrowRight||keys.d?1:0)-(keys.ArrowLeft||keys.a?1:0),dy=(keys.ArrowDown||keys.s?1:0)-(keys.ArrowUp||keys.w?1:0);if(dx||dy){let l=Math.hypot(dx,dy);dx/=l;dy/=l;player.dir={x:dx,y:dy}}
+let speed=player.speed*(dash>0?2.8:1);if(dash>0)dash--;let nx=player.x+dx*speed,ny=player.y+dy*speed;if(!blocked(nx-9,player.y-10,18,22))player.x=nx;if(!blocked(player.x-9,ny-10,18,22))player.y=ny;
+if(player.inv>0)player.inv--;
+if(keys[' ']&&frame%12===0)shoot();if(keys.Shift&&dash===0)dash=12;
+foes.forEach(e=>{let vx=player.x-e.x,vy=player.y-e.y,l=Math.hypot(vx,vy)||1;let ex=e.x+vx/l*e.spd,ey=e.y+vy/l*e.spd;if(!blocked(ex-9,e.y-10,18,22))e.x=ex;if(!blocked(e.x-9,ey-10,18,22))e.y=ey;if(Math.hypot(player.x-e.x,player.y-e.y)<23&&frame%28===0)hurt()});
+if(boss){let vx=player.x-boss.x,vy=player.y-boss.y,l=Math.hypot(vx,vy)||1;boss.x+=vx/l*.72;boss.y+=vy/l*.72;if(l<38&&frame%35===0)hurt()}
+bullets.forEach(b=>{b.x+=b.vx;b.y+=b.vy;b.life--;if(walls.some(w=>b.x>w.x&&b.x<w.x+w.w&&b.y>w.y&&b.y<w.y+w.h))b.life=0;foes.forEach(e=>{if(Math.hypot(b.x-e.x,b.y-e.y)<15&&b.life>0){b.life=0;e.hp--;if(e.hp<=0){e.dead=true;kills++;for(let i=0;i<6;i++)particles.push({x:e.x+rnd(-8,8),y:e.y+rnd(-8,8),color:'#a9bd73',life:20})}}});if(boss&&Math.hypot(b.x-boss.x,b.y-boss.y)<26&&b.life>0){b.life=0;boss.hp-=1;if(boss.hp<=0)end(true)}});bullets=bullets.filter(b=>b.life>0);foes=foes.filter(e=>!e.dead);
+items.forEach(it=>{if(!it.got&&Math.hypot(player.x-it.x,player.y-it.y)<22){it.got=true;updateHUD()}});
+if(kills>=12&&items.every(i=>i.got)&&!boss){boss={x:720,y:80,hp:18,max:18};document.getElementById('goal').textContent='БОСС: ДИРЕКТОР-МУТАНТ!'}
+particles.forEach(p=>{p.y-=.3;p.life--});particles=particles.filter(p=>p.life>0);updateHUD();draw();requestAnimationFrame(loop)}
+document.getElementById('start').onclick=begin;
+window.addEventListener('keydown',e=>{let k=e.key===' '? ' ':e.key.length===1?e.key.toLowerCase():e.key;keys[k]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(k))e.preventDefault()});
+window.addEventListener('keyup',e=>{let k=e.key===' '? ' ':e.key.length===1?e.key.toLowerCase():e.key;keys[k]=false});
+document.querySelectorAll('[data-k]').forEach(b=>{let k=b.dataset.k;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+document.getElementById('fire').addEventListener('pointerdown',e=>{e.preventDefault();shoot()});
+spawn();draw();
+})();
+</script></body></html>
